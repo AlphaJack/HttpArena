@@ -1263,9 +1263,9 @@
     "type": "engine",
     "engine": "helidon-nima"
   },
-  "Honig": {
+  "honig": {
     "dir": "honig",
-    "description": "A Honig server generated from an OpenAPI description, served by hyper with one tokio runtime and one listener per core.",
+    "description": "A Honig server generated from an OpenAPI description, served by hyper with one tokio runtime and one listener per core. async-db and fortunes run SQL that cornucopia generates into typed Rust, through a deadpool-postgres pool per core; fortunes renders an Askama template.",
     "repo": "https://github.com/AlphaJack/honig",
     "type": "emerging",
     "engine": "hyper",
