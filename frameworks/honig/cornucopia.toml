@@ -1,0 +1,10 @@
+queries = "queries"
+destination = "db"
+sync = false
+async = true
+use-workspace-deps = true
+
+[manifest.package]
+name = "db"
+version = "0.0.0"
+publish = false

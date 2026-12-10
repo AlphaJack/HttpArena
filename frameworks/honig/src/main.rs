@@ -11,6 +11,7 @@ use hyper_util::service::TowerToHyperService;
 use tower_http::compression::CompressionLayer;
 
 mod api;
+mod store;
 
 use api::{operations as ops, types};
 
@@ -23,7 +24,23 @@ fn load_dataset() -> Vec<types::Item> {
     std::fs::read_to_string(path).ok().and_then(|data| serde_json::from_str(&data).ok()).unwrap_or_default()
 }
 
+/// A `500` for a request whose query failed or that came without a database.
+fn database_failed() -> ApiError {
+    std::io::Error::other("the database failed").into()
+}
+
 impl api::Api for Arc<Arena> {
+    async fn async_db_get(&self, req: ops::async_db_get::HandlerRequest) -> Result<ops::async_db_get::Response, ApiError> {
+        let limit = i64::from(req.params.limit.get());
+        let items = store::items(req.params.min, req.params.max, limit).await.ok_or_else(database_failed)?;
+        Ok(ops::async_db_get::Response::Ok(items))
+    }
+
+    async fn fortunes_get(&self, _: ops::fortunes_get::HandlerRequest) -> Result<ops::fortunes_get::Response, ApiError> {
+        let page = store::fortunes().await.ok_or_else(database_failed)?;
+        Ok(ops::fortunes_get::Response::Ok(page))
+    }
+
     async fn pipeline_get(&self, _: ops::pipeline_get::HandlerRequest) -> Result<ops::pipeline_get::Response, ApiError> {
         Ok(ops::pipeline_get::Response::Ok("ok".to_owned()))
     }
