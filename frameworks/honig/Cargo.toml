@@ -1,0 +1,28 @@
+[package]
+name = "httparena-honig"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+honig = { version = "0.0.4", features = ["server", "simd"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["compression-gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+snmalloc-rs = "0.7"
+socket2 = { version = "0.5", features = ["all"] }
+
+[package.metadata.honig.api]
+descriptions = ["openapi.json"]
+client = false
+server = { allow_unimplemented = true }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
