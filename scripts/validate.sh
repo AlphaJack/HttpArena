@@ -1845,6 +1845,7 @@ if has_test "8gbit"; then
     # An empty body is still a body: the response must be a 200 with nothing in
     # it, not a 411 or a hang.
     _code=$(curl -sk --http1.1 --max-time 30 -o /dev/null -w '%{http_code}' -X POST --data-binary "" \
+            -H "Content-Type: application/octet-stream" \
             "https://localhost:$H1TLS_PORT/echo" 2>/dev/null || echo 000)
     if [ "$_code" = "200" ]; then
         echo "  PASS [POST /echo empty body] (200)"
