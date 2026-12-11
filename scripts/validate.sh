@@ -1545,10 +1545,11 @@ fi
 
 # ───── JSON Processing (GET /json) ─────
 #
-# The `json` profile was removed, but this check was not: /json/{count} is still
-# the endpoint json-comp compresses, and this is the strict form of the body
-# check - every field diffed against data/dataset.json rather than only against
-# the response's own arithmetic.
+# The old GET `json` profile was removed (`json` is now the POST round trip
+# further down), but this check was not: /json/{count} is still the endpoint
+# json-comp compresses, and this is the strict form of the body check - every
+# field diffed against data/dataset.json rather than only against the
+# response's own arithmetic.
 #
 # Gated on json-comp ALONE, and deliberately not on json-h2c. This block probes
 # plaintext :8080, and an h2c-only entry has no HTTP/1.1 listener there at all -
@@ -1773,6 +1774,32 @@ print(f'{count} {valid} {faithful}')
         PASS=$((PASS + 1))
     else
         fail_with_link "[json-tls Content-Type]: expected application/json, got '$jt_ct'" "$JSONTLS_DOCS"
+    fi
+fi
+
+# ───── JSON (POST /json over HTTP/1.1) ─────
+#
+# The checks are in scripts/validate-json.py. It draws its own documents on
+# every run, each with a structure of its own, from the generator that writes
+# the benchmark's bodies (scripts/json_bodies.py), compares every answer with
+# what it sent, and sends the benchmark's bodies as well.
+
+if has_test "json"; then
+    JSONPOST_DOCS="$DOCS_BASE/h1/json/validation"
+    echo "[test] json endpoint (POST /json)"
+    JSONPOST_OUTPUT=$(python3 "$SCRIPT_DIR/validate-json.py" localhost "$PORT" 2>&1) || true
+    echo "$JSONPOST_OUTPUT"
+    JSONPOST_PASS=$(grep -oP '\d+(?= passed)' <<< "$JSONPOST_OUTPUT" | tail -1 || true)
+    JSONPOST_FAIL=$(grep -oP '\d+(?= failed)' <<< "$JSONPOST_OUTPUT" | tail -1 || true)
+    if [ -z "$JSONPOST_PASS" ] || [ -z "$JSONPOST_FAIL" ]; then
+        # No summary line: the script itself broke, which must not read as zero failures.
+        fail_with_link "[json]: validate-json.py stopped before its summary" "$JSONPOST_DOCS"
+    else
+        PASS=$((PASS + JSONPOST_PASS))
+        FAIL=$((FAIL + JSONPOST_FAIL))
+        if [ "$JSONPOST_FAIL" -gt 0 ]; then
+            echo "        → $JSONPOST_DOCS"
+        fi
     fi
 fi
 
