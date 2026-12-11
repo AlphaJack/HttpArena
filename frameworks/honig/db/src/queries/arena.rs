@@ -14,7 +14,7 @@ pub struct ItemsByPrice {
     pub price: i32,
     pub quantity: i32,
     pub active: bool,
-    pub tags: serde_json::Value,
+    pub tags: postgres_types::Json<Vec<String>>,
     pub rating_score: i32,
     pub rating_count: i32,
 }

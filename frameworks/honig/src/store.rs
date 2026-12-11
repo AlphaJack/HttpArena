@@ -3,6 +3,7 @@
 
 use std::cell::OnceCell;
 use std::fmt;
+use std::sync::OnceLock;
 
 use askama::Template;
 use askama::filters::Escaper;
@@ -11,6 +12,24 @@ use deadpool_postgres::tokio_postgres::{Config, NoTls};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 
 use crate::types;
+
+/// Where the database is and how many connections each runtime's pool holds. `None` without `DATABASE_URL`.
+static SETTINGS: OnceLock<Option<(Config, usize)>> = OnceLock::new();
+
+/// Reads `DATABASE_URL` and `DATABASE_MAX_CONN` (default 256), split between `workers` runtimes.
+///
+/// # Panics
+/// Either is set and does not parse: the server stops before it serves.
+pub fn configure(workers: usize) {
+    let url = std::env::var("DATABASE_URL").ok().map(|text| {
+        text.parse::<Config>().unwrap_or_else(|e| panic!("DATABASE_URL is not a Postgres URL: {e}"))
+    });
+    let max_conn = match std::env::var("DATABASE_MAX_CONN") {
+        Ok(text) => text.parse::<usize>().unwrap_or_else(|e| panic!("DATABASE_MAX_CONN `{text}` is not a count: {e}")),
+        Err(_) => 256,
+    };
+    SETTINGS.get_or_init(|| url.map(|url| (url, (max_conn / workers).max(1))));
+}
 
 thread_local! {
     /// The pool of this runtime: a query never leaves the thread that serves its request.
@@ -23,12 +42,10 @@ fn pool() -> Option<Pool> {
 }
 
 fn open() -> Option<Pool> {
-    let url: Config = std::env::var("DATABASE_URL").ok()?.parse().ok()?;
-    let max_conn = std::env::var("DATABASE_MAX_CONN").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256);
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let (url, size) = SETTINGS.get()?.as_ref()?;
     let config = ManagerConfig { recycling_method: RecyclingMethod::Fast };
-    let manager = Manager::from_config(url, NoTls, config);
-    Pool::builder(manager).max_size((max_conn / workers).max(1)).build().ok()
+    let manager = Manager::from_config(url.clone(), NoTls, config);
+    Pool::builder(manager).max_size(*size).build().ok()
 }
 
 /// Items with a price in `min..=max`, at most `limit`. `None` without a database or on a database error.
@@ -44,7 +61,7 @@ pub async fn items(min: i32, max: i32, limit: i64) -> Option<types::DatabaseResp
             price: r.price,
             quantity: r.quantity,
             active: r.active,
-            tags: serde_json::from_value(r.tags).unwrap_or_default(),
+            tags: r.tags.0,
             rating: types::Rating { score: r.rating_score, count: r.rating_count },
         })
         .collect();

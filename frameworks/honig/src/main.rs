@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use honig::ApiError;
+use honig::{ApiError, Rejection};
 use socket2::{Domain, Protocol, Socket, Type};
 use hyper_util::rt::TokioIo;
 use hyper_util::service::TowerToHyperService;
@@ -21,7 +21,8 @@ struct Arena {
 
 fn load_dataset() -> Vec<types::Item> {
     let path = std::env::var("DATASET_PATH").unwrap_or_else(|_| "/data/dataset.json".to_string());
-    std::fs::read_to_string(path).ok().and_then(|data| serde_json::from_str(&data).ok()).unwrap_or_default()
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read the dataset {path}: {e}"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("the dataset {path} does not decode: {e}"))
 }
 
 /// A `500` for a request whose query failed or that came without a database.
@@ -53,7 +54,9 @@ impl api::Api for Arc<Arena> {
         &self,
         req: ops::baseline_post::HandlerRequest,
     ) -> Result<ops::baseline_post::Response, ApiError> {
-        let body = req.params.body.trim().parse::<i32>().unwrap_or(0);
+        let Ok(body) = req.params.body.trim().parse::<i32>() else {
+            return Err(Rejection::invalid("/body", "is not an integer").into());
+        };
         Ok(ops::baseline_post::Response::Ok((req.params.a + req.params.b + body).to_string()))
     }
 
@@ -127,6 +130,7 @@ fn main() {
         .service(api::Server::new(arena).into_service());
     let service = TowerToHyperService::new(service);
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    store::configure(workers);
     static HTTP1: std::sync::LazyLock<hyper::server::conn::http1::Builder> =
         std::sync::LazyLock::new(hyper::server::conn::http1::Builder::new);
     let addr: SocketAddr = "0.0.0.0:8080".parse().unwrap();
