@@ -35,6 +35,7 @@ recommends.
 | `/baseline11` | POST | Sums the query parameters and the number in the body |
 | `/delay/{ms}` | GET | Answers after `ms` milliseconds |
 | `/json/{count}?m=N` | GET | First `count` dataset items with `total = price * quantity * m` |
+| `/json` | POST | Decodes any JSON object or array and encodes it back |
 | `/echo` | POST | Returns the request body verbatim |
 | `/async-db` | GET | Items with a price in `min..=max`, at most `limit`, from Postgres |
 | `/fortunes` | GET | The `fortune` rows and one added per request, sorted and rendered as HTML |

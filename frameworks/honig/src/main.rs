@@ -95,6 +95,10 @@ impl api::Api for Arc<Arena> {
         Ok(ops::json_get::Response::Ok { body: types::JsonResponse::new(items, count), content_encoding: None })
     }
 
+    async fn json_post(&self, req: ops::json_post::HandlerRequest) -> Result<ops::json_post::Response, ApiError> {
+        Ok(ops::json_post::Response::Ok(req.params.body))
+    }
+
     async fn spec_get(&self, _: ops::spec_get::HandlerRequest) -> Result<ops::spec_get::Response, ApiError> {
         Ok(ops::spec_get::Response::Ok(types::SpecGetOk::from_static("spec ok").expect("spec ok is 7 characters")))
     }
