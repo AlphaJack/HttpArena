@@ -94,6 +94,48 @@ impl api::Api for Arc<Arena> {
         // CompressionLayer sets `Content-Encoding` when it compresses.
         Ok(ops::json_get::Response::Ok { body: types::JsonResponse::new(items, count), content_encoding: None })
     }
+
+    async fn spec_get(&self, _: ops::spec_get::HandlerRequest) -> Result<ops::spec_get::Response, ApiError> {
+        Ok(ops::spec_get::Response::Ok(types::SpecGetOk::from_static("spec ok").expect("spec ok is 7 characters")))
+    }
+
+    async fn spec_head(&self, _: ops::spec_head::HandlerRequest) -> Result<ops::spec_head::Response, ApiError> {
+        Ok(ops::spec_head::Response::Ok)
+    }
+
+    async fn spec_options(&self, _: ops::spec_options::HandlerRequest) -> Result<ops::spec_options::Response, ApiError> {
+        Ok(ops::spec_options::Response::ok(Some("GET, HEAD, POST, OPTIONS".to_owned())))
+    }
+
+    async fn spec_post(&self, req: ops::spec_post::HandlerRequest) -> Result<ops::spec_post::Response, ApiError> {
+        let body = match req.params.body {
+            Some(ops::spec_post::Body::OctetStream(blob) | ops::spec_post::Body::Any(blob)) => blob,
+            None => honig::Blob::default(),
+        };
+        let body = body.buffered().await?;
+        Ok(ops::spec_post::Response::Ok(body))
+    }
+
+    async fn spec_headers_get(
+        &self,
+        req: ops::spec_headers_get::HandlerRequest,
+    ) -> Result<ops::spec_headers_get::Response, ApiError> {
+        Ok(ops::spec_headers_get::Response::Ok(header_lines(req.context.headers())))
+    }
+
+    async fn spec_headers_post(
+        &self,
+        req: ops::spec_headers_post::HandlerRequest,
+    ) -> Result<ops::spec_headers_post::Response, ApiError> {
+        Ok(ops::spec_headers_post::Response::Ok(header_lines(req.context.headers())))
+    }
+}
+
+fn header_lines(headers: &honig::http::HeaderMap) -> String {
+    headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {}\n", String::from_utf8_lossy(value.as_bytes())))
+        .collect()
 }
 
 fn reuseport_listener(addr: SocketAddr) -> std::net::TcpListener {
