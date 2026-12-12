@@ -99,6 +99,10 @@ impl api::Api for Arc<Arena> {
         Ok(ops::json_post::Response::Ok(req.params.body))
     }
 
+    async fn parse_post(&self, _: ops::parse_post::HandlerRequest) -> Result<ops::parse_post::Response, ApiError> {
+        Ok(ops::parse_post::Response::Ok)
+    }
+
     async fn spec_get(&self, _: ops::spec_get::HandlerRequest) -> Result<ops::spec_get::Response, ApiError> {
         Ok(ops::spec_get::Response::Ok(types::SpecGetOk::from_static("spec ok").expect("spec ok is 7 characters")))
     }
@@ -177,8 +181,12 @@ fn main() {
     let service = TowerToHyperService::new(service);
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     store::configure(workers);
-    static HTTP1: std::sync::LazyLock<hyper::server::conn::http1::Builder> =
-        std::sync::LazyLock::new(hyper::server::conn::http1::Builder::new);
+    // A 16 KiB read buffer per connection keeps 32,768 connections under 512 MiB; a longer head gets 431.
+    static HTTP1: std::sync::LazyLock<hyper::server::conn::http1::Builder> = std::sync::LazyLock::new(|| {
+        let mut http1 = hyper::server::conn::http1::Builder::new();
+        http1.max_buf_size(16 * 1024);
+        http1
+    });
     let addr: SocketAddr = "0.0.0.0:8080".parse().unwrap();
     let tls_addr: SocketAddr = "0.0.0.0:8081".parse().unwrap();
     let tls = tls_config();
