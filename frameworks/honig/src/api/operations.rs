@@ -24,6 +24,7 @@ pub(crate) enum Operation {
     SpecHeadersGet,
     SpecHeadersPost,
     GrpcGetSum,
+    ParsePost,
 }
 /// Returns `a + b` as plain text with `Content-Type: text/plain` (a `charset` suffix is allowed).
 ///
@@ -2152,6 +2153,143 @@ pub(crate) mod grpc_get_sum {
                 __private::set_blob(&mut r, "application/grpc", body);
                 r
             })
+        }
+    }
+}
+/// Used by the **resilience** suite (port 8080, HTTP/1.1) for its parser attacks. Each attack floods one crafted body on up to 32,768 connections in a 4 GiB, 2 CPU box, and records whether the server survives, sheds load, hangs or runs out of memory:
+///
+/// - `json-nesting-bomb`: `application/json`, 100,000 nested arrays
+/// - `json-bignum`: `application/json`, one number of 100,000 digits
+/// - `hashdos`: `application/x-www-form-urlencoded`, 100,000 keys
+/// - `multipart-flood`: `multipart/form-data`, 50,000 parts
+/// - `decompression-bomb`: `Content-Encoding: gzip`, 1 GiB of zeros once inflated
+/// - `decomp-codec-bypass`: the same with `Content-Encoding: deflate`
+///
+/// The server parses the body by its `Content-Type`: JSON into the JSON library's document model, a form into its fields, multipart into its parts, anything else into bytes after request decompression. It answers `200` with any body; the body is not checked. Refusing a body (`400`, `413`, `415`) or closing the connection is a defense, not a failure.
+///
+/// Before each attack the suite posts the form `a=1`: a `404`, `405` or `501` reports **no-endpoint**, and the attack is not scored.
+///
+/// **Standard:** Must parse with the framework's standard facilities and its default limits: request binding, form and multipart readers, request decompression. No hand-written guard in front of them.
+///
+/// **Tuned:** May set the parser limits (depth, field count, part count, inflated size) and choose the parsers.
+///
+/// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/resilience/attacks/#the-parse-endpoint>)
+pub(crate) mod parse_post {
+    use ::honig::__private;
+    use ::honig::http;
+    use super::super::types;
+    pub(crate) const NAME: &str = "parse_post";
+    pub(crate) const METHOD: &str = "POST";
+    pub(crate) const PATH: &str = "/parse";
+    pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
+        ::honig::ServerUrl::new(
+            "http://localhost:8080",
+            Some("HTTP/1.1 plaintext - resilience"),
+            &[],
+        ),
+    ];
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct Params {
+        pub(crate) body: Body,
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Body {
+        Json(types::JsonDocument),
+        XWwwFormUrlencoded(std::collections::BTreeMap<String, serde_json::Value>),
+        FormData(std::collections::BTreeMap<String, serde_json::Value>),
+    }
+    ::honig::responses! {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub(crate) enum Response {
+            /// The body parsed. Any content.
+            #[status(http::StatusCode::OK)]
+            Ok,
+        }
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub(crate) enum ErrorResponse {
+            /// The body does not parse (any 4xx is accepted).
+            #[status(http::StatusCode::BAD_REQUEST)]
+            BadRequest,
+            /// The body is larger than the server accepts.
+            #[status(http::StatusCode::PAYLOAD_TOO_LARGE)]
+            PayloadTooLarge,
+            /// The server does not decode the `Content-Type` or `Content-Encoding` of the body.
+            #[status(http::StatusCode::UNSUPPORTED_MEDIA_TYPE)]
+            UnsupportedMediaType,
+        }
+        impl Response {
+            pub(crate) fn into_result(self) -> Result<(), ErrorResponse> {
+                match self {
+                    Self::Ok => Ok(()),
+                }
+            }
+        }
+    }
+    pub(crate) type HandlerRequest = ::honig::HandlerRequest<
+        Params,
+        (),
+        super::Operation,
+    >;
+    impl __private::DecodeRequest for Params {
+        fn decode_request(
+            incoming: __private::DecoderInput<'_>,
+        ) -> Result<Self, ::honig::Rejection> {
+            let __private::DecoderInput { request: req, body, .. } = incoming;
+            __private::check_media(
+                __private::Message::content_type(req),
+                &[
+                    "application/json",
+                    "application/x-www-form-urlencoded",
+                    "multipart/form-data",
+                ],
+            )?;
+            Ok(Self {
+                body: if __private::media_matches(
+                    __private::Message::content_type(req),
+                    "application/json",
+                ) {
+                    Body::Json(__private::json_decode(None, &body)?)
+                } else if __private::media_matches(
+                    __private::Message::content_type(req),
+                    "application/x-www-form-urlencoded",
+                ) {
+                    Body::XWwwFormUrlencoded(__private::form_decode(None, &body)?)
+                } else if __private::media_matches(
+                    __private::Message::content_type(req),
+                    "multipart/form-data",
+                ) {
+                    Body::FormData(
+                        __private::multipart_decode(
+                            None,
+                            __private::Message::content_type(req),
+                            body,
+                        )?,
+                    )
+                } else {
+                    Body::Json(__private::json_decode(None, &body)?)
+                },
+            })
+        }
+    }
+    impl __private::EncodeResponse for Response {
+        fn encode_response(
+            self,
+            _: usize,
+        ) -> Result<::honig::Response, ::honig::ClientError> {
+            Ok(
+                match &self {
+                    Self::Ok => __private::new_response(http::StatusCode::OK),
+                    Self::BadRequest => {
+                        __private::new_response(http::StatusCode::BAD_REQUEST)
+                    }
+                    Self::PayloadTooLarge => {
+                        __private::new_response(http::StatusCode::PAYLOAD_TOO_LARGE)
+                    }
+                    Self::UnsupportedMediaType => {
+                        __private::new_response(http::StatusCode::UNSUPPORTED_MEDIA_TYPE)
+                    }
+                },
+            )
         }
     }
 }

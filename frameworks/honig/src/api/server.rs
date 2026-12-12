@@ -363,6 +363,31 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         _ = req;
         std::future::ready(Err(__private::not_implemented()))
     }
+    /// Used by the **resilience** suite (port 8080, HTTP/1.1) for its parser attacks. Each attack floods one crafted body on up to 32,768 connections in a 4 GiB, 2 CPU box, and records whether the server survives, sheds load, hangs or runs out of memory:
+    ///
+    /// - `json-nesting-bomb`: `application/json`, 100,000 nested arrays
+    /// - `json-bignum`: `application/json`, one number of 100,000 digits
+    /// - `hashdos`: `application/x-www-form-urlencoded`, 100,000 keys
+    /// - `multipart-flood`: `multipart/form-data`, 50,000 parts
+    /// - `decompression-bomb`: `Content-Encoding: gzip`, 1 GiB of zeros once inflated
+    /// - `decomp-codec-bypass`: the same with `Content-Encoding: deflate`
+    ///
+    /// The server parses the body by its `Content-Type`: JSON into the JSON library's document model, a form into its fields, multipart into its parts, anything else into bytes after request decompression. It answers `200` with any body; the body is not checked. Refusing a body (`400`, `413`, `415`) or closing the connection is a defense, not a failure.
+    ///
+    /// Before each attack the suite posts the form `a=1`: a `404`, `405` or `501` reports **no-endpoint**, and the attack is not scored.
+    ///
+    /// **Standard:** Must parse with the framework's standard facilities and its default limits: request binding, form and multipart readers, request decompression. No hand-written guard in front of them.
+    ///
+    /// **Tuned:** May set the parser limits (depth, field count, part count, inflated size) and choose the parsers.
+    ///
+    /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/resilience/attacks/#the-parse-endpoint>)
+    fn parse_post(
+        &self,
+        req: ops::parse_post::HandlerRequest,
+    ) -> impl Future<Output = Result<ops::parse_post::Response, ApiError>> + Send {
+        _ = req;
+        std::future::ready(Err(__private::not_implemented()))
+    }
 }
 use super::operations::Operation;
 impl __private::Sealed for Operation {}
@@ -388,6 +413,7 @@ impl ::honig::Operation for Operation {
             Self::SpecHeadersGet => &SPEC_HEADERS_GET_OP,
             Self::SpecHeadersPost => &SPEC_HEADERS_POST_OP,
             Self::GrpcGetSum => &GRPC_GET_SUM_OP,
+            Self::ParsePost => &PARSE_POST_OP,
         }
     }
 }
@@ -424,6 +450,7 @@ static METHODS: &[&[(&str, Operation)]] = &[
         ("OPTIONS", Operation::SpecOptions),
         ("HEAD", Operation::SpecHead),
     ],
+    &[("POST", Operation::ParsePost)],
     &[("GET", Operation::SpecHeadersGet), ("POST", Operation::SpecHeadersPost)],
     &[("POST", Operation::GrpcGetSum)],
     &[("GET", Operation::DelayGet)],
@@ -437,14 +464,15 @@ static ROUTES: &[__private::Node] = &[
             ("echo", 4),
             ("json", 3),
             ("spec", 9),
-            ("delay", 13),
-            ("static", 16),
+            ("delay", 14),
+            ("parse", 10),
+            ("static", 17),
             ("async-db", 5),
             ("fortunes", 6),
             ("pipeline", 2),
             ("baseline2", 7),
             ("baseline11", 1),
-            ("benchmark.BenchmarkService", 11),
+            ("benchmark.BenchmarkService", 12),
         ],
         &[],
         __private::Node::NONE,
@@ -452,26 +480,27 @@ static ROUTES: &[__private::Node] = &[
     ),
     __private::node(&[], &[], __private::Node::NONE, 0),
     __private::node(&[], &[], __private::Node::NONE, 1),
-    __private::node(&[], &[], 15, 2),
+    __private::node(&[], &[], 16, 2),
     __private::node(&[], &[], __private::Node::NONE, 3),
     __private::node(&[], &[], __private::Node::NONE, 4),
     __private::node(&[], &[], __private::Node::NONE, 5),
     __private::node(&[], &[], __private::Node::NONE, 6),
     __private::node(&[], &[], __private::Node::NONE, 7),
-    __private::node(&[("headers", 10)], &[], __private::Node::NONE, 8),
+    __private::node(&[("headers", 11)], &[], __private::Node::NONE, 8),
     __private::node(&[], &[], __private::Node::NONE, 9),
+    __private::node(&[], &[], __private::Node::NONE, 10),
     __private::node(
-        &[("GetSum", 12)],
+        &[("GetSum", 13)],
         &[],
         __private::Node::NONE,
         __private::Node::NONE,
     ),
-    __private::node(&[], &[], __private::Node::NONE, 10),
-    __private::node(&[], &[], 14, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 11),
+    __private::node(&[], &[], 15, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 12),
-    __private::node(&[], &[], 17, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 13),
+    __private::node(&[], &[], 18, __private::Node::NONE),
+    __private::node(&[], &[], __private::Node::NONE, 14),
 ];
 pub(crate) struct Routes<A>(std::sync::Arc<A>);
 impl<A> std::fmt::Debug for Routes<A> {
@@ -580,6 +609,7 @@ async fn dispatch<A: Api>(
             Box::pin(spec_headers_post(api, routed, call)).await
         }
         Operation::GrpcGetSum => Box::pin(grpc_get_sum(api, routed, call)).await,
+        Operation::ParsePost => Box::pin(parse_post(api, routed, call)).await,
     }
 }
 type OpCall<A> = __private::Call<
@@ -865,5 +895,17 @@ async fn grpc_get_sum<A: Api>(
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::grpc_get_sum).await?;
+    done.encode()
+}
+static PARSE_POST_OP: __private::OperationSpec = ::honig::op!(ops::parse_post);
+async fn parse_post<A: Api>(
+    api: &A,
+    routed: __private::Routed<'_>,
+    call: OpCall<A>,
+) -> Result<::honig::Response, Box<RejectedRequest>> {
+    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = req.read_body().await?;
+    let req = req.decode()?;
+    let done = req.call(api, A::parse_post).await?;
     done.encode()
 }
