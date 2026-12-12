@@ -563,9 +563,9 @@ dependencies = [
 
 [[package]]
 name = "honig"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5bb2f831aff395db6dcf0864d55d35474f9849f04aaae5238aa72dcc1e75fda"
+checksum = "494435db3aa9a72276b19e85d561877583262ed1acc270a7ba3c18213a011193"
 dependencies = [
  "bytes",
  "form_urlencoded",

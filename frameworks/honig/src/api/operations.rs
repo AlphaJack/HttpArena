@@ -9,6 +9,7 @@ pub(crate) enum Operation {
     BaselinePost,
     PipelineGet,
     DelayGet,
+    JsonPost,
     JsonGet,
     EchoPost,
     StaticGet,
@@ -348,6 +349,102 @@ pub(crate) mod delay_get {
         }
     }
 }
+/// Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.
+///
+/// The benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.
+///
+/// Validation draws its documents at random on every run and compares every value, with its type, against the document sent.
+///
+/// **Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.
+///
+/// **Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.
+///
+/// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/json/implementation/>)
+pub(crate) mod json_post {
+    use ::honig::__private;
+    use ::honig::http;
+    use super::super::types;
+    pub(crate) const NAME: &str = "json_post";
+    pub(crate) const METHOD: &str = "POST";
+    pub(crate) const PATH: &str = "/json";
+    pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
+        ::honig::ServerUrl::new(
+            "http://localhost:8080",
+            Some("HTTP/1.1 plaintext - json"),
+            &[],
+        ),
+    ];
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct Params {
+        pub(crate) body: types::JsonDocument,
+    }
+    ::honig::responses! {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub(crate) enum Response {
+            /// The posted document, as it was sent.
+            #[status(http::StatusCode::OK)]
+            #[show_body]
+            Ok(types::JsonDocument),
+        }
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub(crate) enum ErrorResponse {
+            /// The body is not valid JSON (any 4xx is accepted).
+            #[status(http::StatusCode::BAD_REQUEST)]
+            BadRequest,
+        }
+        impl Response {
+            pub(crate) fn into_result(self) -> Result<types::JsonDocument, ErrorResponse> {
+                match self {
+                    Self::Ok(body) => Ok(body),
+                }
+            }
+            #[must_use]
+            pub(crate) const fn ok(body: types::JsonDocument) -> Self {
+                Self::Ok(body)
+            }
+        }
+    }
+    pub(crate) type HandlerRequest = ::honig::HandlerRequest<
+        Params,
+        (),
+        super::Operation,
+    >;
+    impl __private::DecodeRequest for Params {
+        fn decode_request(
+            incoming: __private::DecoderInput<'_>,
+        ) -> Result<Self, ::honig::Rejection> {
+            let __private::DecoderInput { request: req, body, .. } = incoming;
+            __private::check_media(
+                __private::Message::content_type(req),
+                &["application/json"],
+            )?;
+            Ok(Self {
+                body: __private::json_decode(None, &body)?,
+            })
+        }
+    }
+    impl __private::EncodeResponse for Response {
+        fn encode_response(
+            self,
+            _: usize,
+        ) -> Result<::honig::Response, ::honig::ClientError> {
+            Ok(
+                match &self {
+                    Self::Ok(body) => {
+                        __private::body_response(
+                            http::StatusCode::OK,
+                            "application/json",
+                            __private::json_encode_unchecked(body)?,
+                        )
+                    }
+                    Self::BadRequest => {
+                        __private::new_response(http::StatusCode::BAD_REQUEST)
+                    }
+                },
+            )
+        }
+    }
+}
 /// Returns the first `count` items (1-50) from the pre-loaded dataset (`/data/dataset.json`), unchanged, each with a computed `total` field (`price × quantity × m`). Responds with `Content-Type: application/json`. The `count` field in the response must equal the route parameter.
 ///
 /// **json-tls** (port 8081, HTTP/1.1 + TLS, ALPN `http/1.1`) and **json-h2c** (port 8082, HTTP/2 cleartext) rotate across seven `(count, m)` pairs: `(1,3)`, `(5,7)`, `(10,2)`, `(15,5)`, `(25,4)`, `(40,8)`, `(50,6)`. No `Accept-Encoding` is sent.
@@ -615,7 +712,7 @@ pub(crate) mod echo_post {
                 &["application/octet-stream"],
             )?;
             Ok(Self {
-                body: if body.is_empty()
+                body: if body.is_empty() && !stream.is_some()
                     && __private::Message::header(req, "content-type").is_none()
                 {
                     None
@@ -1504,7 +1601,7 @@ pub(crate) mod spec_post {
                 &["application/octet-stream", "*/*"],
             )?;
             Ok(Self {
-                body: if body.is_empty()
+                body: if body.is_empty() && !stream.is_some()
                     && __private::Message::header(req, "content-type").is_none()
                 {
                     None
@@ -1870,7 +1967,7 @@ pub(crate) mod spec_headers_post {
                 &["application/octet-stream", "*/*"],
             )?;
             Ok(Self {
-                body: if body.is_empty()
+                body: if body.is_empty() && !stream.is_some()
                     && __private::Message::header(req, "content-type").is_none()
                 {
                     None

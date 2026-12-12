@@ -83,6 +83,24 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         _ = req;
         std::future::ready(Err(__private::not_implemented()))
     }
+    /// Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.
+    ///
+    /// The benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.
+    ///
+    /// Validation draws its documents at random on every run and compares every value, with its type, against the document sent.
+    ///
+    /// **Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.
+    ///
+    /// **Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.
+    ///
+    /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/json/implementation/>)
+    fn json_post(
+        &self,
+        req: ops::json_post::HandlerRequest,
+    ) -> impl Future<Output = Result<ops::json_post::Response, ApiError>> + Send {
+        _ = req;
+        std::future::ready(Err(__private::not_implemented()))
+    }
     /// Returns the first `count` items (1-50) from the pre-loaded dataset (`/data/dataset.json`), unchanged, each with a computed `total` field (`price × quantity × m`). Responds with `Content-Type: application/json`. The `count` field in the response must equal the route parameter.
     ///
     /// **json-tls** (port 8081, HTTP/1.1 + TLS, ALPN `http/1.1`) and **json-h2c** (port 8082, HTTP/2 cleartext) rotate across seven `(count, m)` pairs: `(1,3)`, `(5,7)`, `(10,2)`, `(15,5)`, `(25,4)`, `(40,8)`, `(50,6)`. No `Accept-Encoding` is sent.
@@ -355,6 +373,7 @@ impl ::honig::Operation for Operation {
             Self::BaselinePost => &BASELINE_POST_OP,
             Self::PipelineGet => &PIPELINE_GET_OP,
             Self::DelayGet => &DELAY_GET_OP,
+            Self::JsonPost => &JSON_POST_OP,
             Self::JsonGet => &JSON_GET_OP,
             Self::EchoPost => &ECHO_POST_OP,
             Self::StaticGet => &STATIC_GET_OP,
@@ -393,6 +412,7 @@ impl From<Problem> for ::honig::ApiError {
 static METHODS: &[&[(&str, Operation)]] = &[
     &[("GET", Operation::BaselineGet), ("POST", Operation::BaselinePost)],
     &[("GET", Operation::PipelineGet)],
+    &[("POST", Operation::JsonPost)],
     &[("POST", Operation::EchoPost)],
     &[("GET", Operation::AsyncDbGet)],
     &[("GET", Operation::FortunesGet)],
@@ -413,18 +433,18 @@ static METHODS: &[&[(&str, Operation)]] = &[
 static ROUTES: &[__private::Node] = &[
     __private::node(
         &[
-            ("ws", 7),
-            ("echo", 3),
-            ("json", 14),
-            ("spec", 8),
-            ("delay", 12),
+            ("ws", 8),
+            ("echo", 4),
+            ("json", 3),
+            ("spec", 9),
+            ("delay", 13),
             ("static", 16),
-            ("async-db", 4),
-            ("fortunes", 5),
+            ("async-db", 5),
+            ("fortunes", 6),
             ("pipeline", 2),
-            ("baseline2", 6),
+            ("baseline2", 7),
             ("baseline11", 1),
-            ("benchmark.BenchmarkService", 10),
+            ("benchmark.BenchmarkService", 11),
         ],
         &[],
         __private::Node::NONE,
@@ -432,26 +452,26 @@ static ROUTES: &[__private::Node] = &[
     ),
     __private::node(&[], &[], __private::Node::NONE, 0),
     __private::node(&[], &[], __private::Node::NONE, 1),
-    __private::node(&[], &[], __private::Node::NONE, 2),
+    __private::node(&[], &[], 15, 2),
     __private::node(&[], &[], __private::Node::NONE, 3),
     __private::node(&[], &[], __private::Node::NONE, 4),
     __private::node(&[], &[], __private::Node::NONE, 5),
     __private::node(&[], &[], __private::Node::NONE, 6),
-    __private::node(&[("headers", 9)], &[], __private::Node::NONE, 7),
-    __private::node(&[], &[], __private::Node::NONE, 8),
+    __private::node(&[], &[], __private::Node::NONE, 7),
+    __private::node(&[("headers", 10)], &[], __private::Node::NONE, 8),
+    __private::node(&[], &[], __private::Node::NONE, 9),
     __private::node(
-        &[("GetSum", 11)],
+        &[("GetSum", 12)],
         &[],
         __private::Node::NONE,
         __private::Node::NONE,
     ),
-    __private::node(&[], &[], __private::Node::NONE, 9),
-    __private::node(&[], &[], 13, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 10),
-    __private::node(&[], &[], 15, __private::Node::NONE),
+    __private::node(&[], &[], 14, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 11),
-    __private::node(&[], &[], 17, __private::Node::NONE),
     __private::node(&[], &[], __private::Node::NONE, 12),
+    __private::node(&[], &[], 17, __private::Node::NONE),
+    __private::node(&[], &[], __private::Node::NONE, 13),
 ];
 pub(crate) struct Routes<A>(std::sync::Arc<A>);
 impl<A> std::fmt::Debug for Routes<A> {
@@ -483,21 +503,25 @@ impl<A: Api> __private::Operations for Routes<A> {
     fn route(
         &self,
         method: &str,
-        target: &str,
+        path: &str,
     ) -> Result<(Operation, __private::Spans), ::honig::Rejection> {
-        let (path, _) = __private::split_target(target);
         let path = __private::normalize_path(path);
         let path: &str = &path;
         let found = __private::route(ROUTES, path);
         let Some((methods, captures)) = found
             .and_then(|(leaf, captures)| Some((*METHODS.get(leaf)?, captures))) else {
-            return Err(::honig::Rejection::NotFound);
+            return Err(__private::refuse(METHODS, method, ::honig::Rejection::NotFound));
         };
         __private::find_method(methods, method)
             .map(|(_, op)| (*op, __private::Spans::of(path, &captures)))
-            .ok_or_else(|| ::honig::Rejection::MethodNotAllowed(
-                __private::allowed_methods(methods),
-            ))
+            .ok_or_else(|| {
+                let allowed = __private::allowed_methods(methods);
+                __private::refuse(
+                    METHODS,
+                    method,
+                    ::honig::Rejection::MethodNotAllowed(allowed),
+                )
+            })
     }
     fn verify<'r>(
         &'r self,
@@ -539,6 +563,7 @@ async fn dispatch<A: Api>(
         Operation::BaselinePost => Box::pin(baseline_post(api, routed, call)).await,
         Operation::PipelineGet => Box::pin(pipeline_get(api, routed, call)).await,
         Operation::DelayGet => Box::pin(delay_get(api, routed, call)).await,
+        Operation::JsonPost => Box::pin(json_post(api, routed, call)).await,
         Operation::JsonGet => Box::pin(json_get(api, routed, call)).await,
         Operation::EchoPost => Box::pin(echo_post(api, routed, call)).await,
         Operation::StaticGet => Box::pin(static_get(api, routed, call)).await,
@@ -619,6 +644,21 @@ async fn delay_get<A: Api>(
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delay_get).await?;
+    done.encode()
+}
+static JSON_POST_OP: __private::OperationSpec = __private::OperationSpec {
+    produces: &["application/json"],
+    ..::honig::op!(ops::json_post)
+};
+async fn json_post<A: Api>(
+    api: &A,
+    routed: __private::Routed<'_>,
+    call: OpCall<A>,
+) -> Result<::honig::Response, Box<RejectedRequest>> {
+    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = req.read_body().await?;
+    let req = req.decode()?;
+    let done = req.call(api, A::json_post).await?;
     done.encode()
 }
 static JSON_GET_OP: __private::OperationSpec = __private::OperationSpec {
