@@ -384,7 +384,9 @@ fn main() {
         return;
     }
     let arena = Arc::new(Arena { dataset: load_dataset() });
-    let api = tower::ServiceBuilder::new().layer(compression()).service(api::Server::new(arena).into_service());
+    // /parse takes small documents: 64 KiB keeps 32,768 of them in memory at once.
+    let server = api::Server::new(arena).max_body_bytes_for(ops::Operation::ParsePost, 64 << 10);
+    let api = tower::ServiceBuilder::new().layer(compression()).service(server.into_service());
     let tls = tls_config(b"http/1.1").map(|config| TlsAcceptor::from(Arc::new(config)));
     let h2 = tls_config(b"h2").map(|config| TlsAcceptor::from(Arc::new(config)));
     per_core(workers, move || {

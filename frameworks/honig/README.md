@@ -51,7 +51,7 @@ recommends.
 | `/static/{filename}` | GET | The file from `/data/static`, read on every request: the `.br` or `.gz` next to it when `Accept-Encoding` allows |
 | `/async-db` | GET | Items with a price in `min..=max`, at most `limit`, from Postgres |
 | `/fortunes` | GET | The `fortune` rows and one added per request, sorted and rendered as HTML |
-| `/parse` | POST | Decodes a JSON, form or multipart body and answers `200` |
+| `/parse` | POST | Decodes a JSON, form or multipart body of up to 64 KiB and answers `200`, or `413` past it |
 | `/spec` | GET, HEAD, OPTIONS, POST | `spec ok`; POST returns the request body |
 | `/spec/headers` | GET, POST | One `name: value` line per request header |
 
