@@ -34,6 +34,7 @@ hyper-util = { version = "0.1", features = ["tokio", "service"] }
 moka = { version = "0.12", features = ["sync"] }
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["full"] }
+tokio-io-timeout = "1"
 tower-http = { version = "0.7", features = ["compression-gzip"] }
 serde.workspace = true
 serde_json.workspace = true

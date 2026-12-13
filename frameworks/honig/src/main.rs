@@ -253,6 +253,8 @@ fn reuseport_listener(addr: SocketAddr) -> std::net::TcpListener {
     sock.set_reuse_port(true).unwrap();
     sock.set_nonblocking(true).unwrap();
     sock.set_tcp_nodelay(true).unwrap();
+    // A client that stops reading leaves at most 16 KiB unsent in the kernel; the write then waits and times out.
+    sock.set_tcp_notsent_lowat(16 * 1024).unwrap();
     sock.bind(&addr.into()).unwrap();
     sock.listen(4096).unwrap();
     sock.into()
@@ -278,6 +280,9 @@ static HTTP1: std::sync::LazyLock<hyper::server::conn::http1::Builder> = std::sy
     http1
 });
 
+/// How long a write to an HTTP/1.1 client may wait for it to read before the connection closes.
+const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Serves HTTP/1.1 on `listener`, over TLS when `tls` is set.
 async fn serve_http1<S>(listener: std::net::TcpListener, tls: Option<TlsAcceptor>, service: S)
 where
@@ -289,7 +294,19 @@ where
 {
     let listener = tokio::net::TcpListener::from_std(listener).unwrap();
     loop {
-        let Ok((socket, _)) = listener.accept().await else { continue };
+        let socket = match listener.accept().await {
+            Ok((socket, _)) => socket,
+            // Such as too many open files: accept again once a connection may have closed.
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        // A client that stops reading its responses gets closed: its unsent responses and unread requests would
+        // otherwise stay in memory for as long as it keeps the connection open.
+        let mut socket = tokio_io_timeout::TimeoutStream::new(socket);
+        socket.set_write_timeout(Some(WRITE_TIMEOUT));
+        let socket = Box::pin(socket);
         let (tls, service) = (tls.clone(), service.clone());
         tokio::spawn(async move {
             match tls {
@@ -317,7 +334,14 @@ where
     let http2 = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
     let listener = tokio::net::TcpListener::from_std(listener).unwrap();
     loop {
-        let Ok((socket, _)) = listener.accept().await else { continue };
+        let socket = match listener.accept().await {
+            Ok((socket, _)) => socket,
+            // Such as too many open files: accept again once a connection may have closed.
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+        };
         let (tls, service, http2) = (tls.clone(), service.clone(), http2.clone());
         tokio::spawn(async move {
             match tls {
