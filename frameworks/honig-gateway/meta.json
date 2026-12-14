@@ -2,7 +2,7 @@
   "display_name": "honig",
   "language": "Rust",
   "engine": "hyper",
-  "type": "emerging",
+  "type": "experimental",
   "mode": "standard",
   "completeness": {
     "routing": true,
